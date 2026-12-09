@@ -1,0 +1,6 @@
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+android/local.properties
+assets/*.mp4
+assets/*.png

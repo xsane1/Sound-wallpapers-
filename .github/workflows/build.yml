@@ -1,0 +1,26 @@
+name: Build Android debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python3 bootstrap.py
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sound-wallpapers-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk

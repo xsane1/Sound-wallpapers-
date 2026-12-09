@@ -1,5 +1,3 @@
 # Sound Wallpapers
 
-Android wallpaper app built with Flutter and a native Kotlin live wallpaper service. Initial prototype; not yet production tested.
-
-Run `python3 bootstrap.py`, `flutter pub get`, and `flutter build apk --debug` after installing Flutter, Java 17 and FFmpeg. GitHub Actions also builds a debug APK. The included demo is a procedural spectrum animation; no third-party wallpaper assets are used. Configure the HTTPS catalog with `--dart-define=CATALOG_URL=https://your-domain.example/catalog.json`. Production server, ads, final wallpapers and signing are not configured.
+Flutter and Kotlin Android prototype. Run `python3 bootstrap.py`, `flutter pub get`, `flutter build apk --debug` with Flutter, Java 17, Android SDK and FFmpeg installed. CI generates original demo media at build time. Configure an HTTPS JSON array with `--dart-define=CATALOG_URL=https://your-domain.example/catalog.json`. Each entry has id, title, category, image and optional video. The wallpaper decoder releases when hidden or screen off. Device testing is required. Current live selection uses a single active file before Android confirmation; cancellation/switching needs transactional handling before production. No server, ads, release signing, final artwork or cache eviction is configured.
