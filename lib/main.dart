@@ -14,9 +14,10 @@ void main() => runApp(const WallpaperApp());
 
 class Wall {
   final String id, title, category, image;
-  final String? video;
-  const Wall(this.id,this.title,this.category,this.image,[this.video]);
-  factory Wall.json(Map<String,dynamic> j) => Wall(j['id'] as String,j['title'] as String,j['category'] as String,j['image'] as String,j['video'] as String?);
+  final String? video, thumbnail;
+  String get galleryImage => thumbnail ?? image;
+  const Wall(this.id,this.title,this.category,this.image,[this.video,this.thumbnail]);
+  factory Wall.json(Map<String,dynamic> j) => Wall(j['id'] as String,j['title'] as String,j['category'] as String,j['image'] as String,j['video'] as String?,j['thumbnail'] as String?);
 }
 const demo = [Wall('spectrum','Spectrum · live demo','Equalizer','assets/spectrum.png','assets/spectrum.mp4'),Wall('spectrum_static','Spectrum · still demo','Equalizer','assets/spectrum.png')];
 
@@ -174,7 +175,7 @@ class _GalleryState extends State<Gallery> {
           final w=items[i];
           return InkWell(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>Preview(wall:w))),borderRadius:BorderRadius.circular(16),
             child:ClipRRect(borderRadius:BorderRadius.circular(16),child:Stack(fit:StackFit.expand,children:[
-              picture(w.image, thumbnail: true),
+              picture(w.galleryImage, thumbnail: true),
               Positioned(top:10,left:10,child:Chip(visualDensity:VisualDensity.compact,label:Text(w.video==null?'STATIC':'LIVE'))),
               Positioned(bottom:0,left:0,right:0,child:Container(color:Colors.black54,padding:const EdgeInsets.all(12),child:Text(w.title,maxLines:2)))
             ])));
@@ -183,49 +184,141 @@ class _GalleryState extends State<Gallery> {
  }
 }
 
-class Preview extends StatefulWidget {final Wall wall; const Preview({super.key,required this.wall}); @override State<Preview> createState()=>_PreviewState();}
+class Preview extends StatefulWidget {
+  final Wall wall;
+  const Preview({super.key,required this.wall});
+  @override State<Preview> createState()=>_PreviewState();
+}
 class _PreviewState extends State<Preview> with WidgetsBindingObserver {
- VideoPlayerController? controller; File? file; bool busy=true; bool foreground=true; bool applying=false; String? error; double? progress;
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);load();}
- Future<void> load() async {
-  setState((){busy=true;error=null;progress=null;});
-  try{
-    final f=await localFile(widget.wall.video??widget.wall.image, onProgress:(p){if(mounted)setState(()=>progress=p);});if(!mounted)return;file=f;pinnedMedia.add(f.path);
-    if(widget.wall.video!=null){
-      final c=VideoPlayerController.file(f);controller=c;
-      await c.initialize();if(!mounted)return;
-      await c.setLooping(true);await c.setVolume(0);
-      if(foreground && mounted)await c.play();
+  VideoPlayerController? controller;
+  File? file;
+  bool busy=true, foreground=true, applying=false;
+  bool fit=false, darkDim=false;
+  double speed=1, brightness=1;
+  int rotation=0;
+  String? error;
+  double? progress;
+  bool get live => widget.wall.video!=null;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+  }
+  Future<void> load() async {
+    setState((){busy=true;error=null;progress=null;});
+    try {
+      final f=await localFile(widget.wall.video??widget.wall.image,
+        onProgress:(p){if(mounted)setState(()=>progress=p);});
+      if(!mounted)return;
+      file=f; pinnedMedia.add(f.path);
+      if(live){
+        final c=VideoPlayerController.file(f); controller=c;
+        await c.initialize();
+        if(!mounted)return;
+        await c.setLooping(true); await c.setVolume(0);
+        await c.setPlaybackSpeed(speed);
+        if(foreground && mounted)await c.play();
+      }
+      if(mounted)setState(()=>busy=false);
+    } catch(e){
+      final c=controller; controller=null;
+      await c?.dispose();
+      if(file!=null)pinnedMedia.remove(file!.path);
+      file=null;
+      if(mounted)setState((){error='Could not load wallpaper';busy=false;});
     }
-    if(mounted)setState(()=>busy=false);
-  }catch(e){if(mounted)setState((){error='Could not load wallpaper';busy=false;});}
- }
- @override void didChangeAppLifecycleState(AppLifecycleState state){
-  foreground=state==AppLifecycleState.resumed;final c=controller;
-  if(c!=null&&c.value.isInitialized){if(foreground){c.play();}else{c.pause();}}
- }
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);controller?.dispose();if(file!=null)pinnedMedia.remove(file!.path);super.dispose();}
- Future<void> apply() async {
-  if(applying || file==null)return;
-  setState(()=>applying=true);
-  try{
-    await native.invokeMethod(widget.wall.video==null?'setStatic':'setLive',{'path':file!.path});
-    if(mounted&&widget.wall.video==null)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Wallpaper set')));
-  }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Could not set wallpaper: $e')));}
-  finally{if(mounted)setState(()=>applying=false);}
- }
- @override Widget build(BuildContext context){
-  final c=controller;
-  return Scaffold(body:Stack(fit:StackFit.expand,children:[
-    picture(widget.wall.image),
-    if(c!=null&&c.value.isInitialized)ClipRect(child:FittedBox(fit:BoxFit.cover,child:SizedBox(width:c.value.size.width,height:c.value.size.height,child:VideoPlayer(c)))),
-    SafeArea(child:Column(children:[
-      Align(alignment:Alignment.topLeft,child:IconButton.filledTonal(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back))),
-      const Spacer(),
-      if(busy)Padding(padding:const EdgeInsets.all(16),child:Column(children:[LinearProgressIndicator(value:progress),const SizedBox(height:8),Text(progress==null?'Loading wallpaper…':'Loading ${(progress!*100).round()}%')])),
-      if(error!=null)Text(error!),
-      Padding(padding:const EdgeInsets.all(18),child:SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy||applying||error!=null||file==null?null:apply,icon:const Icon(Icons.wallpaper),label:const Text('Set wallpaper'))))
-    ]))
-  ]));
- }
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    foreground=state==AppLifecycleState.resumed;
+    final c=controller;
+    if(c!=null&&c.value.isInitialized){
+      if(foreground){c.play();}else{c.pause();}
+    }
+  }
+  @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    controller?.dispose();
+    if(file!=null)pinnedMedia.remove(file!.path);
+    super.dispose();
+  }
+  Future<void> changeSpeed(double value) async {
+    try{
+      final c=controller;
+      if(c!=null&&c.value.isInitialized)await c.setPlaybackSpeed(value);
+      if(mounted)setState(()=>speed=value);
+    } catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Playback speed not supported')));
+    }
+  }
+  Future<void> settings() async {
+    await showModalBottomSheet<void>(
+      context:context, showDragHandle:true, isScrollControlled:true,
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>SafeArea(
+        child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(24,8,24,24),child:Column(
+          mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Live wallpaper settings',style:Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height:18),
+          Text('Playback speed · ${speed.toStringAsFixed(2)}×'),
+          Wrap(spacing:8,children:[for(final v in [0.5,0.75,1.0,1.25,1.5,2.0])
+            ChoiceChip(label:Text('${v}×'),selected:speed==v,onSelected:(_)async{
+              await changeSpeed(v);if(ctx.mounted)update((){});
+            })]),
+          const SizedBox(height:14),
+          Text('Brightness · ${(brightness*100).round()}%'),
+          Slider(min:0.25,max:1,divisions:15,value:brightness,onChanged:(v){setState(()=>brightness=v);update((){});}),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Dim in system dark mode'),subtitle:const Text('Additional dimming in dark mode'),value:darkDim,onChanged:(v){setState(()=>darkDim=v);update((){});}),
+          const SizedBox(height:8),
+          Text('Screen fit',style:Theme.of(ctx).textTheme.titleMedium),
+          Wrap(spacing:8,children:[
+            ChoiceChip(label:const Text('Fill screen'),selected:!fit,onSelected:(_){setState(()=>fit=false);update((){});}),
+            ChoiceChip(label:const Text('Fit entire video'),selected:fit,onSelected:(_){setState(()=>fit=true);update((){});}),
+          ]),
+          ListTile(contentPadding:EdgeInsets.zero,title:Text('Rotation · ${rotation*90}°'),trailing:IconButton(icon:const Icon(Icons.rotate_right),onPressed:(){setState(()=>rotation=(rotation+1)%4);update((){});}),),
+          OutlinedButton(onPressed:()async{
+            await changeSpeed(1);if(!mounted||!ctx.mounted)return;
+            setState((){brightness=1;fit=false;darkDim=false;rotation=0;});update((){});
+          },child:const Text('Reset settings')),
+          const SizedBox(height:10),
+          SizedBox(width:double.infinity,child:FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Done')))
+        ])))
+      ));
+  }
+  Future<void> apply() async {
+    if(applying||busy||file==null)return;
+    setState(()=>applying=true);
+    try{
+      final applied=await native.invokeMethod<bool>(live?'setLive':'setStatic',{
+        'path':file!.path,'speed':speed,'brightness':brightness,'fit':fit,'darkDim':darkDim,'rotation':rotation});
+      if(mounted&&applied==true)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Wallpaper set')));
+    } catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Could not set wallpaper: $e')));
+    } finally{if(mounted)setState(()=>applying=false);}
+  }
+  @override Widget build(BuildContext context){
+    final c=controller;
+    final ready=c!=null&&c.value.isInitialized&&!busy;
+    final dim=brightness*(darkDim&&MediaQuery.platformBrightnessOf(context)==Brightness.dark?0.75:1.0);
+    return Scaffold(backgroundColor:Colors.black,body:Stack(fit:StackFit.expand,children:[
+      if(!ready)picture(widget.wall.image),
+      if(c!=null&&ready)
+        ClipRect(child:FittedBox(fit:fit?BoxFit.contain:BoxFit.cover,child:RotatedBox(
+          quarterTurns:rotation,child:SizedBox(width:c.value.size.width,height:c.value.size.height,child:VideoPlayer(c))))),
+      if(live&&dim<1)IgnorePointer(child:ColoredBox(color:Colors.black.withAlpha(((1-dim)*255).round()))),
+      SafeArea(child:Column(children:[
+        Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+          IconButton.filledTonal(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back)),
+          const Spacer(),
+          if(live)IconButton.filledTonal(onPressed:busy||error!=null||applying?null:settings,icon:const Icon(Icons.settings),tooltip:'Live wallpaper settings')
+        ])),
+        const Spacer(),
+        if(busy)Padding(padding:const EdgeInsets.all(16),child:Column(children:[
+          LinearProgressIndicator(value:progress),const SizedBox(height:8),
+          Text(progress==null?'Loading wallpaper…':'Loading ${(progress!*100).round()}%')])),
+        if(error!=null)Column(children:[Text(error!),OutlinedButton(onPressed:load,child:const Text('Retry'))]),
+        Padding(padding:const EdgeInsets.all(18),child:SizedBox(width:double.infinity,child:FilledButton.icon(
+          onPressed:busy||applying||error!=null||file==null?null:apply,
+          icon:const Icon(Icons.wallpaper),label:Text(applying?'Opening wallpaper picker…':'Set wallpaper'))))
+      ]))
+    ]));
+  }
 }
