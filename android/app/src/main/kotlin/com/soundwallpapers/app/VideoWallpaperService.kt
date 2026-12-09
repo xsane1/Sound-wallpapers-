@@ -16,6 +16,8 @@ class VideoWallpaperService : WallpaperService() {
     inner class VideoEngine : Engine() {
         private var player: MediaPlayer? = null
         private var ready = false
+        private var resumePosition = 0
+        private var loadedVersion = -1L
         private var visible = false
         private var holder: SurfaceHolder? = null
         private var destroyed = false
@@ -42,6 +44,12 @@ class VideoWallpaperService : WallpaperService() {
                 releasePlayer()
                 return
             }
+            val currentVersion = File(filesDir, "selected_wallpaper.mp4").lastModified()
+            if (loadedVersion != currentVersion) {
+                releasePlayer()
+                resumePosition = 0
+                loadedVersion = currentVersion
+            }
             if (player == null) prepare()
             val p = player ?: return
             if (!ready) return
@@ -65,7 +73,8 @@ class VideoWallpaperService : WallpaperService() {
                     if (player === mp) {
                         ready = true
                         try {
-                            mp.videoScalingMode = MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                            mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                            if (resumePosition > 0 && resumePosition < mp.duration) mp.seekTo(resumePosition)
                             updatePlayback()
                         } catch (_: Exception) { releasePlayer() }
                     }
@@ -77,6 +86,9 @@ class VideoWallpaperService : WallpaperService() {
         private fun releasePlayer() {
             val old = player
             player = null
+            if (ready && old != null) {
+                try { resumePosition = old.currentPosition } catch (_: IllegalStateException) { }
+            }
             ready = false
             old?.release()
         }
